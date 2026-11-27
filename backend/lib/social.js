@@ -6,6 +6,8 @@
  * et prépare la publication. Elle est :
  *   - publiée automatiquement sur la page Facebook si la boutique a connecté sa page
  *     (identifiant de page + jeton d'accès de page, API officielle de Meta) ;
+ *   - ou envoyée au scénario Make.com de la boutique (adresse « webhook » collée par l'administrateur) :
+ *     Make la publie sur SA page Facebook et SON compte Instagram, sans compte développeur Meta ;
  *   - sinon présentée « prête à publier » : texte à copier, affiche à télécharger, lien vers la page.
  *
  * L'agent ne contacte jamais des inconnus sur Facebook ou Instagram : la prospection par
@@ -19,6 +21,9 @@ const { prixEffectif, promoActive, remisePourcent } = require("./prix");
 
 const DEFAUTS = { actif: "0", heure: "9", facebook: "", instagram: "", fb_page_id: "" };
 const CLE_JETON = "social_fb_token"; // secret : jamais renvoyé à l'interface
+const CLE_MAKE = "social_make_webhook"; // secret aussi : il donne le droit de publier sur les pages de la boutique
+const FORME_MAKE = /^https:\/\/hook\.[a-z0-9-]+\.make\.com\/[A-Za-z0-9_-]{10,}$/;
+const webhookMake = () => String(lire(CLE_MAKE) || "").trim();
 
 const lire = (cle) => db.prepare("SELECT valeur FROM parametres WHERE cle = ?").get(cle)?.valeur ?? null;
 const ecrire = (cle, valeur) => db.prepare("INSERT INTO parametres (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").run(cle, String(valeur));
@@ -27,6 +32,9 @@ function lireReglages() {
   const r = {};
   for (const k of Object.keys(DEFAUTS)) r[k] = lire("social_" + k) ?? DEFAUTS[k];
   r.fb_connecte = Boolean(r.fb_page_id && lire(CLE_JETON));
+  const w = webhookMake();
+  r.make_connecte = FORME_MAKE.test(w);
+  r.make_fin = r.make_connecte ? "…" + w.slice(-6) : "";
   return r;
 }
 
@@ -58,6 +66,11 @@ function ecrireReglages(v) {
     const id = String(v.fb_page_id || "").trim();
     if (id && !/^\d{5,25}$/.test(id)) return { erreur: "L'identifiant de page Facebook est un nombre (visible dans les paramètres de la page)" };
     ecrire("social_fb_page_id", id);
+  }
+  if (v.make_webhook !== undefined) {
+    const w = String(v.make_webhook || "").trim();
+    if (w && !FORME_MAKE.test(w)) return { erreur: "Adresse Make invalide : copiez l'adresse du webhook (elle commence par https://hook. et contient make.com)" };
+    ecrire(CLE_MAKE, w);
   }
   if (v.fb_token) ecrire(CLE_JETON, String(v.fb_token).trim().slice(0, 600));
   if (v.fb_deconnecter) { ecrire(CLE_JETON, ""); ecrire("social_fb_page_id", ""); }
@@ -103,6 +116,52 @@ async function redigerLegende(pack) {
   }
 }
 
+/** Instagram n'accepte que le JPEG : copie JPEG de l'image du produit (ffmpeg), gardée en cache. */
+const DOSSIER_UPLOADS = process.env.UPLOADS_DIR || require("path").join(__dirname, "..", "uploads");
+async function imageJpeg(image) {
+  const url = imagePublique(image);
+  if (!url || /\.jpe?g$/i.test(url) || !String(image).startsWith("/uploads/packs/")) return url;
+  const path = require("path"), fs = require("fs");
+  const base = path.basename(image).replace(/\.[a-z0-9]+$/i, "");
+  if (!/^[A-Za-z0-9_-]+$/.test(base)) return "";
+  const dossier = path.join(DOSSIER_UPLOADS, "jpg"), sortie = path.join(dossier, base + ".jpg");
+  try {
+    if (!fs.existsSync(sortie)) {
+      fs.mkdirSync(dossier, { recursive: true });
+      await require("util").promisify(require("child_process").execFile)("ffmpeg", ["-v", "error", "-y", "-i", path.join(DOSSIER_UPLOADS, "packs", path.basename(image)), "-q:v", "2", sortie], { timeout: 30000 });
+    }
+    return `${baseSite()}/uploads/jpg/${base}.jpg`;
+  } catch { return ""; } // pas de convertisseur sur ce serveur : Instagram sera sauté, Facebook reste servi
+}
+
+/** Envoi au scénario Make.com de la boutique (Facebook + Instagram). */
+async function publierMake(pub, pack, { test = false } = {}) {
+  const w = webhookMake();
+  if (!FORME_MAKE.test(w)) return { statut: "non_connecte" };
+  const b = lireBoutique();
+  const corps = {
+    source: "GOUABO", test, boutique: b.nom, produit: pack.nom, prix: fcfa(prixEffectif(pack)), texte: pub.texte, lien: lienBoutique(),
+    image_url: imagePublique(pack.image), image_jpg_url: await imageJpeg(pack.image), envoye_le: new Date().toISOString(),
+  };
+  try {
+    const rep = await fetch(w, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(20000) });
+    if (!rep.ok) return { statut: "echec", detail: rep.status === 410 ? "le scénario Make est désactivé : réactivez-le dans Make" : "Make a répondu " + rep.status };
+    return { statut: "publie", detail: "Envoyée à Make pour Facebook et Instagram" };
+  } catch { return { statut: "echec", detail: "Make injoignable" }; }
+}
+
+/** Exemple envoyé à Make pendant la création du scénario (Make apprend les champs à relier). */
+async function essaiMake() {
+  const pack = choisirProduit();
+  if (!pack) throw new Error("Ajoutez d'abord un produit en stock avec une photo");
+  const b = lireBoutique();
+  const texte = `${pack.nom} — ${fcfa(prixEffectif(pack))}\n${lienBoutique() ? "Commandez ici : " + lienBoutique() : ""}\n${motCle(b.nom)}`;
+  const r = await publierMake({ texte }, pack, { test: true });
+  if (r.statut === "non_connecte") throw new Error("Enregistrez d'abord l'adresse de votre scénario Make");
+  if (r.statut !== "publie") throw new Error(r.detail);
+  return { ok: true };
+}
+
 /** Publication d'une photo sur la page Facebook connectée (API Graph de Meta). */
 async function publierFacebook(pub, pack) {
   const r = lireReglages(), jeton = lire(CLE_JETON);
@@ -132,9 +191,12 @@ async function preparer({ journal } = {}) {
   const id = nanoid();
   db.prepare("INSERT INTO agents_publications (id, pack_id, jour, texte, statut, cree_le) VALUES (?, ?, ?, ?, 'pret', ?)").run(id, pack.id, jourCourant(), texte, new Date().toISOString());
   const pub = db.prepare("SELECT * FROM agents_publications WHERE id = ?").get(id);
-  const fb = await publierFacebook(pub, pack);
-  if (fb.statut !== "non_connecte") db.prepare("UPDATE agents_publications SET statut = ?, detail = ? WHERE id = ?").run(fb.statut === "publie" ? "publie" : "pret", fb.statut === "publie" ? "Publiée sur Facebook" : "Facebook : " + fb.detail, id);
-  journal?.("social", fb.statut === "publie" ? `Publicité publiée sur Facebook : ${pack.nom}` : `Publicité du jour prête : ${pack.nom}`, fb.statut === "echec" ? "Publication automatique impossible (" + fb.detail + ") : publiez-la à la main." : parIa ? "Texte rédigé par l'IA" : null, fb.statut === "echec" ? "alerte" : "ok");
+  // Make d'abord (Facebook + Instagram), sinon la page connectée par jeton Meta
+  const parMake = await publierMake(pub, pack);
+  const fb = parMake.statut !== "non_connecte" ? parMake : await publierFacebook(pub, pack);
+  const ou = parMake.statut !== "non_connecte" ? "Facebook et Instagram (Make)" : "Facebook";
+  if (fb.statut !== "non_connecte") db.prepare("UPDATE agents_publications SET statut = ?, detail = ? WHERE id = ?").run(fb.statut === "publie" ? "publie" : "pret", fb.statut === "publie" ? "Publiée sur " + ou : ou + " : " + fb.detail, id);
+  journal?.("social", fb.statut === "publie" ? `Publicité publiée sur ${ou} : ${pack.nom}` : `Publicité du jour prête : ${pack.nom}`, fb.statut === "echec" ? "Publication automatique impossible (" + fb.detail + ") : publiez-la à la main." : parIa ? "Texte rédigé par l'IA" : null, fb.statut === "echec" ? "alerte" : "ok");
   return db.prepare("SELECT * FROM agents_publications WHERE id = ?").get(id);
 }
 
@@ -145,4 +207,4 @@ function estDue(maintenant = new Date()) {
   return !db.prepare("SELECT 1 FROM agents_publications WHERE jour = ?").get(jourCourant());
 }
 
-module.exports = { lireReglages, ecrireReglages, publications, preparer, estDue, choisirProduit, redigerLegende, lienBoutique };
+module.exports = { lireReglages, ecrireReglages, publications, preparer, estDue, choisirProduit, redigerLegende, lienBoutique, essaiMake, publierMake };

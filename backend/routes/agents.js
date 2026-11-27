@@ -96,6 +96,10 @@ router.put("/social", (req, res) => {
   if (r.erreur) return res.status(400).json({ erreur: r.erreur });
   res.json(r.reglages);
 });
+router.post("/social/make-essai", async (req, res) => {
+  try { res.json(await social.essaiMake()); }
+  catch (e) { res.status(400).json({ erreur: e.message }); }
+});
 router.post("/social/preparer", async (req, res) => {
   try { res.status(201).json(await social.preparer({ journal: agents.journal })); }
   catch (e) { res.status(400).json({ erreur: e.message }); }

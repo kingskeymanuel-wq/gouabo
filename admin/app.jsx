@@ -6890,13 +6890,19 @@ function CartePublication({ p, info, onMaj }) {
 function OngletSocial({ info, onMaj }) {
   const { toast } = useApp();
   const r = info.social.reglages;
-  const [f, setF] = useState({ facebook: r.facebook, instagram: r.instagram, heure: Number(r.heure), fb_page_id: r.fb_page_id, fb_token: "" });
+  const [f, setF] = useState({ facebook: r.facebook, instagram: r.instagram, heure: Number(r.heure), fb_page_id: r.fb_page_id, fb_token: "", make: "" });
   const [busy, setBusy] = useState("");
   const [avance, setAvance] = useState(false);
   const envoyer = async (corps, message) => {
     setBusy("save");
-    try { await apiFetch("PUT", "/api/agents/social", corps); if (message) toast({ title: message }); setF((s) => ({ ...s, fb_token: "" })); onMaj(); }
+    try { await apiFetch("PUT", "/api/agents/social", corps); if (message) toast({ title: message }); setF((s) => ({ ...s, fb_token: "", make: "" })); onMaj(); }
     catch (e) { toast({ title: "Enregistrement impossible", desc: e.message, tone: "critical" }); }
+    finally { setBusy(""); }
+  };
+  const exempleMake = async () => {
+    setBusy("make");
+    try { await apiFetch("POST", "/api/agents/social/make-essai", {}); toast({ title: "Exemple envoyé à Make", desc: "Il apparaît dans votre scénario : reliez maintenant « texte » et les images." }); }
+    catch (e) { toast({ title: "Envoi impossible", desc: e.message, tone: "critical" }); }
     finally { setBusy(""); }
   };
   const preparer = async () => {
@@ -6919,9 +6925,29 @@ function OngletSocial({ info, onMaj }) {
         </div>
       </div>
       <div className="banner banner-info"><Info size={16} /><div>
-        {r.fb_connecte ? <><b>Page Facebook connectée :</b> la publicité du jour y est publiée automatiquement.</> : <><b>Publication en un geste :</b> copiez le texte, téléchargez l'affiche et ouvrez votre page.</>} Instagram se publie à la main. L'agent n'écrit jamais à des inconnus : Meta l'interdit et bloquerait votre compte.
-        {" "}<button type="button" className="link" onClick={() => setAvance((a) => !a)}>{avance ? "Masquer" : r.fb_connecte ? "Gérer la connexion Facebook" : "Publier automatiquement sur Facebook"}</button>
+        {r.make_connecte ? <><b>Publication automatique active :</b> la publicité du jour part sur votre page Facebook et votre compte Instagram.</> : r.fb_connecte ? <><b>Page Facebook connectée :</b> la publicité du jour y est publiée automatiquement. Instagram se publie à la main.</> : <><b>Publication en un geste :</b> copiez le texte, téléchargez l'affiche et ouvrez votre page.</>} L'agent n'écrit jamais à des inconnus : Meta l'interdit et bloquerait votre compte.
+        {" "}<button type="button" className="link" onClick={() => setAvance((a) => !a)}>{avance ? "Masquer" : r.fb_connecte ? "Gérer la connexion Facebook par jeton" : "Autre méthode : jeton Facebook"}</button>
       </div></div>
+      <div className="reglage-ligne" style={{ display: "block" }}>
+        <div className="row-between" style={{ flexWrap: "wrap" }}><b>Publication automatique sur Facebook et Instagram</b>{r.make_connecte ? <Badge tone="success" dot>Reliée à Make</Badge> : <Badge tone="warning" dot>À relier</Badge>}</div>
+        {r.make_connecte
+          ? <p className="subtle" style={{ margin: "4px 0 12px" }}>Chaque publicité du jour part toute seule sur votre page Facebook et votre compte Instagram par votre scénario Make (adresse enregistrée {r.make_fin}).</p>
+          : <ol className="subtle" style={{ margin: "6px 0 12px", paddingLeft: 18, lineHeight: 1.55 }}>
+              <li>Créez un compte gratuit sur <a href="https://www.make.com/fr/register" target="_blank" rel="noopener noreferrer">make.com</a> (1 000 actions offertes par mois, environ 2 par publicité).</li>
+              <li>Créez un scénario. Premier module : <b>Webhooks › Custom webhook</b>, touchez « Create a webhook », puis copiez l'adresse affichée et collez-la ci-dessous. Enregistrez, puis touchez <b>Envoyer un exemple à Make</b>.</li>
+              <li>Ajoutez <b>Facebook Pages › Create a Post with Photos</b> : Make vous fait autoriser votre page. Photo : « Use a photo URL » = <b>image_url</b> ; légende = <b>texte</b>.</li>
+              <li>Ajoutez <b>Instagram for Business › Create a photo post</b> : Photo URL = <b>image_jpg_url</b> ; Caption = <b>texte</b>.</li>
+              <li>Enregistrez le scénario et activez-le. C'est votre compte : vos pages ne sont jamais partagées avec la plateforme.</li>
+            </ol>}
+        <div className="form-grid">
+          <Field label="Adresse de votre scénario Make (webhook)"><Input icon={Link2} value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })} inputMode="url" autoComplete="off" placeholder={r.make_connecte ? "Adresse enregistrée " + r.make_fin : "https://hook.eu1.make.com/…"} /></Field>
+          <div className="row" style={{ alignItems: "flex-end", justifyContent: "flex-end", flexWrap: "wrap" }}>
+            {r.make_connecte && <Btn loading={busy === "make"} onClick={exempleMake}>Envoyer un exemple à Make</Btn>}
+            {r.make_connecte && <Btn onClick={() => envoyer({ make_webhook: "" }, "Make retiré")}>Retirer</Btn>}
+            <Btn variant="primary" disabled={!f.make.trim()} loading={busy === "save"} onClick={() => envoyer({ make_webhook: f.make.trim() }, "Make relié : envoyez un exemple")}>Enregistrer</Btn>
+          </div>
+        </div>
+      </div>
       {avance && (
         <div className="reglage-ligne" style={{ display: "block" }}>
           <b>Connexion de la page Facebook</b>
