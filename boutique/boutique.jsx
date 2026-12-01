@@ -336,7 +336,7 @@ function PacksVendeur() {
     api("GET", "/api/auth/etat").then((r) => setDemos((r.comptes_test || []).filter((c) => c.role === "admin"))).catch(() => {});
   }, []);
   const demo = (pack) => demos.find((c) => c.pack === pack);
-  const ess = f?.essentiel || { prix: 10000, essai_jours: 30, duree_libelle: "2 mois" }, pre = f?.premium || { prix: 15000, duree_libelle: "3 mois" };
+  const ess = f?.essentiel || { prix: 5000, essai_jours: 30, duree_libelle: "2 mois" }, pre = f?.premium || { prix: 7000, duree_libelle: "3 mois" };
   const mois = ess.essai_jours >= 28 && ess.essai_jours <= 31 ? "1 mois" : `${ess.essai_jours} jours`;
   return (
     <section className="g-packs" id="devenir-vendeur">

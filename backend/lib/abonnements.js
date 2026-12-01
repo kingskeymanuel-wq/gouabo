@@ -1,8 +1,8 @@
 /**
  * Abonnements des espaces vendeurs (GOUABO).
  *
- *   Essentiel : portail vendeur complet, sans agents IA — 1 mois d'essai gratuit, puis 10 000 FCFA les 2 mois.
- *   Premium   : portail + agents IA et automatisation complète — 1 mois gratuit, puis 15 000 FCFA les 3 mois.
+ *   Essentiel : portail vendeur complet, sans agents IA — 1 mois d'essai gratuit, puis 5 000 FCFA les 2 mois.
+ *   Premium   : portail + agents IA et automatisation complète — 1 mois gratuit, puis 7 000 FCFA les 3 mois.
  *
  * À l'inscription, tout espace démarre par l'essai gratuit (sans agents). Le vendeur
  * déclare ensuite son paiement (transfert Mobile Money) ; le propriétaire de la
@@ -15,7 +15,7 @@ const db = require("../db");
 
 const JOUR = 864e5;
 const DEFAUTS = {
-  tarif_essentiel: "10000", tarif_premium: "15000", essai_jours: "30",
+  tarif_essentiel: "5000", tarif_premium: "7000", essai_jours: "30",
   duree_essentiel: "60", duree_premium: "90", // jours ouverts par un paiement
   momo_orange: "", momo_mtn: "", momo_moov: "", momo_wave: "", momo_titulaire: "GOUABO", contact_whatsapp: "",
   lien_wave: "", // lien de paiement Wave du propriétaire : affiché en QR code aux vendeurs qui règlent leur pack

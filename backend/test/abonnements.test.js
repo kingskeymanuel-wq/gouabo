@@ -27,10 +27,10 @@ const payerPar = (id, formule) => abo.declarerPaiement(id, { formule, operateur:
 
 after(() => { try { fs.rmSync(DOSSIER, { recursive: true, force: true }); } catch { /* fichiers encore ouverts (Windows) */ } });
 
-test("tarifs par défaut : Essentiel 10 000 les 2 mois, Premium 15 000 les 3 mois, 1 mois d'essai", () => {
+test("tarifs par défaut : Essentiel 5 000 les 2 mois, Premium 7 000 les 3 mois, 1 mois d'essai", () => {
   const f = abo.formules();
-  assert.deepEqual([f.essentiel.prix, f.essentiel.duree_jours, f.essentiel.essai_jours], [10000, 60, 30]);
-  assert.deepEqual([f.premium.prix, f.premium.duree_jours, f.premium.agents], [15000, 90, true]);
+  assert.deepEqual([f.essentiel.prix, f.essentiel.duree_jours, f.essentiel.essai_jours], [5000, 60, 30]);
+  assert.deepEqual([f.premium.prix, f.premium.duree_jours, f.premium.agents], [7000, 90, true]);
 });
 
 test("un nouvel espace démarre en essai gratuit de 30 jours, agents en découverte, sans vendeurs ni studio", () => {
@@ -58,7 +58,7 @@ test("paiement pendant l'essai : l'essai continue, le pack démarrera à la fin 
   const id = espace();
   const p = payerPar(id, "essentiel");
   assert.equal(p.statut, "valide");
-  assert.equal(p.montant, 10000);
+  assert.equal(p.montant, 5000);
   const e = abo.etat(id);
   assert.equal(e.statut, "essai");
   assert.equal(e.paye, true);
