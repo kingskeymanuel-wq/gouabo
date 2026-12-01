@@ -1604,6 +1604,50 @@ function useQr(texte) {
   return qr;
 }
 
+/** Paiement Wave en deux options, avec le même lien : 1) scanner le QR code, 2) entrer le montant puis « Payer » (redirection vers Wave). */
+const lienAvecMontant = (lien, montant) => { try { const u = new URL(lien); u.searchParams.set("amount", String(montant)); return u.toString(); } catch { return lien; } };
+function WaveDeuxOptions({ lien, prix, parMois = true, auto = false, payerAuto, onMois }) {
+  const { toast } = useApp();
+  const [montant, setMontant] = useState(String(prix));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setMontant(String(prix)); }, [prix]);
+  const n = Math.round(Number(montant) || 0);
+  const mois = parMois ? Math.min(12, Math.floor(n / prix)) : (n >= prix ? 1 : 0);
+  const total = parMois ? Math.max(1, mois) * prix : prix;
+  useEffect(() => { if (onMois && mois >= 1) onMois(mois); }, [mois]); // eslint-disable-line react-hooks/exhaustive-deps
+  const info = parMois
+    ? (mois < 1 ? `Montant minimum : ${fmt(prix)} (1 mois).` : `Couvre ${mois} mois${total !== n ? ` : ${fmt(total)} seront demandés` : ""}.`)
+    : (n < prix ? `Le montant du pack est ${fmt(prix)}.` : total !== n ? `Le pack coûte ${fmt(prix)} : c'est ce montant qui sera demandé.` : "Montant du pack.");
+  const payer = async () => {
+    if (mois < 1) { toast({ title: "Montant trop faible", desc: info, tone: "critical" }); return; }
+    setBusy(true);
+    if (auto && payerAuto) {
+      try { const url = await payerAuto(parMois ? mois : 1); if (url) { window.location.href = url; return; } }
+      catch (e) { if (!lien) { toast({ title: "Wave indisponible", desc: e.message, tone: "critical" }); setBusy(false); return; } }
+    }
+    window.location.href = lienAvecMontant(lien, total);
+  };
+  if (!lien && !auto) return null;
+  return (
+    <div className="wave-options">
+      {lien && (
+        <div className="wave-option">
+          <div className="wave-option-titre"><span>Option 1</span>Scanner le QR code</div>
+          <div className="wave-option-qr"><QrCode texte={lienAvecMontant(lien, total)} taille={170} libelle="QR code de paiement Wave" /></div>
+          <small className="subtle">Ouvrez l'application Wave, touchez « Scanner » et visez ce code : le montant de <b>{fmt(total)}</b> est déjà rempli.</small>
+        </div>
+      )}
+      <div className="wave-option">
+        <div className="wave-option-titre"><span>Option {lien ? 2 : 1}</span>Entrer le montant</div>
+        <Field label="Montant à payer (F CFA)"><Input type="number" inputMode="numeric" min={prix} step={prix} value={montant} onChange={(e) => setMontant(e.target.value)} /></Field>
+        <small className="subtle">{info}</small>
+        <button type="button" className="btn btn-wave-payer" disabled={busy} onClick={payer}>{busy ? "Ouverture de Wave…" : "Payer"}</button>
+        <small className="subtle">Vous êtes redirigé vers votre propre espace de paiement Wave pour confirmer.</small>
+      </div>
+    </div>
+  );
+}
+
 function QrCode({ texte, taille = 120, libelle = "QR code du ticket" }) {
   const qr = useQr(texte);
   if (!qr) return <div className="qr-attente" style={{ width: taille, height: taille }}><span className="spinner" /></div>;
@@ -6401,11 +6445,8 @@ function PageAbonnement({ verrou }) {
                     <div><span>1</span><div><b>Envoyez {fmt(abo.formules[choix].prix)}</b> sur l'un de ces numéros :
                       <div className="chips" style={{ marginTop: 6 }}>{ops.filter((o) => o.numero).map((o) => <span key={o.mode} className="chip">{o.mode} · <b>{o.numero}</b>{o.titulaire ? ` (${o.titulaire})` : ""}</span>)}</div>
                       {ops.filter((o) => o.lien).map((o) => (
-                        <div key={o.mode} className="qr-paiement">
-                          <QrCode texte={o.lien} taille={148} />
-                          <div><b>Payer par {o.mode}</b><p>Scannez ce QR code avec l'application {o.mode}, ou touchez le bouton depuis votre téléphone. Montant à envoyer : <b>{fmt(abo.formules[choix].prix)}</b>.</p>
-                            <a className="btn btn-primary" href={o.lien} target="_blank" rel="noopener noreferrer"><Smartphone size={16} /><span>Ouvrir {o.mode}</span></a></div>
-                        </div>
+                        <div key={o.mode} style={{ marginTop: 10 }}><b>Ou payez par {o.mode}, de deux façons :</b>
+                          <div style={{ marginTop: 8 }}><WaveDeuxOptions lien={o.lien} prix={abo.formules[choix].prix} parMois={false} /></div></div>
                       ))}</div></div>
                     <div><span>2</span><div><b>Notez l'ID de transaction</b> reçu par SMS après le transfert.</div></div>
                     <div><span>3</span><div><b>Déclarez le paiement</b> ci-dessous : dès que GOUABO a confirmé la réception, votre pack démarre à la fin de votre essai ou à la suite de votre période en cours.</div></div>
